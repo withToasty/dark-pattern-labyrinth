@@ -7,11 +7,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "viewer" / "data"; OUT.mkdir(parents=True, exist_ok=True)
 
-raw = (ROOT / "recon" / "points.ply").read_bytes()
-head_end = raw.index(b"end_header\n") + len(b"end_header\n")
-n = int([l for l in raw[:head_end].decode().splitlines() if l.startswith("element vertex")][0].split()[-1])
-arr = np.frombuffer(raw[head_end:], dtype=[("p", "<f4", 3), ("c", "u1", 3)], count=n)
-P = arr["p"].astype(np.float64); C = arr["c"]
+import sys, trimesh
+# usage: prepare_scene.py [points.ply]   (default recon/points_dense.ply if present, else recon/points.ply)
+src = Path(sys.argv[1]) if len(sys.argv) > 1 else next(p for p in [ROOT / "recon" / "points_dense.ply", ROOT / "recon" / "points.ply"] if p.exists())
+pc = trimesh.load(src, process=False)
+P = np.asarray(pc.vertices, np.float64)
+C = np.asarray(pc.colors)[:, :3].astype(np.uint8) if getattr(pc, "colors", None) is not None and len(pc.colors) else np.full((len(P), 3), 200, np.uint8)
+print("source", src.name, len(P), "points")
 
 cam = json.loads((ROOT / "recon" / "cameras.json").read_text())
 meta = {m["frame"]: m for m in json.loads((ROOT / "recon" / "frames.json").read_text())}
@@ -54,4 +56,6 @@ scene = {
                  "aspect": c["width"] / c["height"]} for i, c in enumerate(cams)],
 }
 (OUT / "scene.json").write_text(json.dumps(scene))
+# the transform, so meshes (scripts/make_print.py) land in the same frame
+(ROOT / "recon" / "transform.json").write_text(json.dumps({"median": med.tolist(), "basis": B.tolist(), "shift": shift.tolist(), "scale": s}))
 print(f"points {len(Pn)}, cameras {len(cams)}/{cam['total_frames']}, bounds {scene['bounds']}")
