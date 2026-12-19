@@ -1,4 +1,10 @@
+# Repo is public: never commit the room footage or anything derived from it.
 .venv/
 video/node_modules/
 video/out/
-recon/work/
+video/public/
+input/*
+!input/.gitkeep
+frames/
+recon/
+viewer/data/
