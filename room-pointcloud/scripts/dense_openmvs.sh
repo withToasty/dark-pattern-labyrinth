@@ -19,6 +19,6 @@ $BIN/InterfaceCOLMAP -i $D -o scene.mvs --image-folder $D/images -w $M
 $BIN/DensifyPointCloud scene.mvs --resolution-level $RES --max-threads 4 -w $M
 $BIN/ReconstructMesh scene_dense.mvs -p scene_dense.ply --max-threads 4 -w $M
 $BIN/TextureMesh scene_dense.mvs -m scene_dense_mesh.ply --export-type obj --resolution-level 1 --max-threads 4 -w $M -o scene_textured.mvs || true
-cp scene_dense.ply $ROOT/recon/points_dense.ply
+$ROOT/.venv/bin/python $ROOT/scripts/slim_ply.py scene_dense.ply $ROOT/recon/points_dense.ply
 cp scene_dense_mesh.ply $ROOT/recon/mesh.ply
 ls -la $M

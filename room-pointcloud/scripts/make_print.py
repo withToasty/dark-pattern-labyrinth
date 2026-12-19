@@ -23,10 +23,11 @@ a = ap.parse_args()
 OUT = ROOT / "recon" / "print"; OUT.mkdir(exist_ok=True)
 
 T = json.loads((ROOT / "recon" / "transform.json").read_text())
-med, B, shift, s = map(np.array, (T["median"], T["basis"], T["shift"])) + [T["scale"]]
+med, B, shift = (np.array(T[k]) for k in ("median", "basis", "shift")); s = T["scale"]
 to_scene = lambda P: ((P - med) @ B.T - shift) * s   # same frame as the viewer: floor y=0, footprint ~10 units
 
-mesh = trimesh.load(ROOT / "recon" / "mesh.ply", process=False)
+_ms = pymeshlab.MeshSet(); _ms.load_new_mesh(str(ROOT / "recon" / "mesh.ply"))
+mesh = trimesh.Trimesh(_ms.current_mesh().vertex_matrix(), _ms.current_mesh().face_matrix(), process=False); del _ms
 V = to_scene(np.asarray(mesh.vertices, float)); F = np.asarray(mesh.faces)
 # keep the room box (5-95% bounds + margin), drop ceiling and anything below the floor
 lo, hi = np.percentile(V, 3, 0), np.percentile(V, 97, 0)

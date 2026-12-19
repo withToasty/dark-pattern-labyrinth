@@ -41,6 +41,14 @@ s = 10.0 / size  # room footprint -> ~10 units
 Pn = (Pn - shift) * s; Cn = (Cn - shift) * s
 Rn = np.einsum("ij,njk->nik", B, Rs)
 
+# viewer/video can't draw millions of points smoothly: keep one point per voxel (VOXEL units, ~10 units = room)
+VOXEL = float(__import__("os").environ.get("VOXEL", "0.018"))
+if len(Pn) > 400_000:
+    key = np.floor(Pn / VOXEL).astype(np.int64)
+    _, first = np.unique(key, axis=0, return_index=True)
+    Pn, C = Pn[first], C[first]
+    print(f"voxel {VOXEL}: kept {len(Pn)} points")
+
 buf = np.zeros(len(Pn), dtype=[("p", "<f4", 3), ("c", "u1", 4)])
 buf["p"] = Pn; buf["c"][:, :3] = C; buf["c"][:, 3] = 255
 (OUT / "points.bin").write_bytes(buf.tobytes())

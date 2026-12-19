@@ -35,7 +35,7 @@ export async function loadSceneData(base, pointsFile = 'points.bin') {
 }
 
 export const DEFAULT_LOOK = {
-  pointSize: 0.1,         // world units
+  pointSize: 0.035,       // world units
   trailColor: 0xff2a2a,
   frustumSize: 0.55,
   startRadius: 1.5,       // x fitted distance
