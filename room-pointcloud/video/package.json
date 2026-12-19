@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "studio": "remotion studio src/index.js",
+    "render": "remotion render src/index.js PointCloud out/pointcloud.mp4",
+    "render:split": "remotion render src/index.js PointCloudSplit out/pointcloud_split.mp4",
+    "sync-data": "mkdir -p public/data && cp ../viewer/data/points.bin ../viewer/data/scene.json public/data/"
   },
   "keywords": [],
   "author": "",

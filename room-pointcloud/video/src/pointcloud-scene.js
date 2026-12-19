@@ -38,7 +38,7 @@ export const DEFAULT_LOOK = {
   pointSize: 0.035,       // world units
   trailColor: 0xff2a2a,
   frustumSize: 0.55,
-  startRadius: 1.5,       // x fitted distance
+  startRadius: 1.3,       // x fitted distance
   endRadius: 1.0,
   startElevation: 10,     // degrees
   endElevation: 89.5,
