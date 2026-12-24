@@ -130,7 +130,7 @@ def ribbon(n=5200, turns=4.0):
 def sunrise(t):
     # 0 is midnight, 1 is the first morning
     a, b = CAST["sunrise"]
-    return ease((t - a) / (b - a)) * ease((19.8 - t) / 1.2)
+    return ease((t - a) / (b - a)) * ease((25.8 - t) / 1.2)
 
 
 def shade(N, base, shine=0.10):

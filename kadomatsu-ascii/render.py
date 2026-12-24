@@ -3,6 +3,7 @@
   python3 render.py out.png 17.0     single frame at t seconds
 """
 import subprocess, sys
+from datetime import datetime, timedelta
 from multiprocessing import Pool
 from pathlib import Path
 import numpy as np
@@ -12,7 +13,7 @@ from pygments.lexers import PythonLexer
 from pygments.token import Comment, Keyword, Name, Number, String, Token
 import kadomatsu as K
 
-W, H, SH, FPS, DUR = 1080, 1920, 1240, 30, 20
+W, H, SH, FPS, DUR = 1080, 1920, 1240, 30, 26
 CW, CH = 8, 12
 COLS, ROWS = W // CW, SH // CH + 1
 MONO = "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-%s.ttf"
@@ -29,7 +30,9 @@ for i, ch in enumerate(RAMP):
     atlas[i] = np.asarray(im) / 255
 
 SOLID, PINE, PLUM, RIB = K.build()
-SOLID_LIFE = 18.5 + rng.uniform(0, 1, len(SOLID[0]))
+MIDNIGHT = K.CAST["sunrise"][0]
+END = 19.6            # the kadomatsu turns to dust, the message appears
+SOLID_LIFE = END + rng.uniform(0, 1, len(SOLID[0]))
 PINE_FROM = PINE[0] * 1.0 + rng.normal(0, 1.5, PINE[0].shape) + [0, 1.5, 0]
 PLUM_FLY = rng.normal(0, 1.8, PLUM[0].shape) + [0, 1.5, 0]
 STARS = np.c_[rng.uniform(0, W, 170), rng.uniform(0, SH - 130, 170),
@@ -51,7 +54,105 @@ def kanji_points():
 
 
 KAN = kanji_points()
-KAN_FROM = np.c_[rng.uniform(0, W, len(KAN)), rng.uniform(SH * .5, SH, len(KAN))]
+
+
+def text_points(text, xy, f, step):
+    im = Image.new("L", (W, SH))
+    ImageDraw.Draw(im).text(xy, text, 255, f, anchor="mm")
+    yy, xx = np.nonzero(np.asarray(im)[::step, ::step] > 110)
+    return np.c_[xx * step, yy * step].astype(float)
+
+
+# the old year / the new year, either side of the bamboo
+YF = font(190, "Bold")
+Y20 = text_points("20", (134, 540), YF, 4)
+Y2 = text_points("2 ", (946, 540), YF, 4)
+Y6, Y7 = (text_points(c, (946, 540), YF, 4) for c in (" 6", " 7"))
+Y27 = np.concatenate([Y2, Y7])
+KAN_FROM = np.where(KAN[:, :1] < W / 2, Y20[rng.integers(0, len(Y20), len(KAN))],
+                    Y27[rng.integers(0, len(Y27), len(KAN))])
+SPARK = np.c_[rng.normal(0, 1, (700, 2)), rng.uniform(.5, 1.6, 700)]
+SPARK[:, :2] /= np.linalg.norm(SPARK[:, :2], axis=1, keepdims=True)
+
+# closing card
+JPF = lambda s: ImageFont.truetype(JP[0], s, index=int(JP[1] or 0))
+CARD = [("2027", (W / 2, 300), font(230, "Bold"), (255, 214, 120), 4),
+        ("「あけましておめでとう」を", (W / 2, 515), JPF(72), (255, 246, 230), 3),
+        ("いちばんに伝えたい人へ。", (W / 2, 625), JPF(72), (255, 246, 230), 3),
+        ("この動画を送って、新年のごあいさつに", (W / 2 - 36, 775), JPF(42), (255, 214, 120), 3)]
+CARD_P = [text_points(x, xy, f, st) for x, xy, f, _, st in CARD]
+CARD_C = np.concatenate([np.tile(np.array(c[3]) / 255, (len(p), 1)) for c, p in zip(CARD, CARD_P)])
+CARD_P = np.concatenate(CARD_P)
+CARD_FROM = np.c_[rng.normal(W / 2, 260, len(CARD_P)), rng.normal(700, 260, len(CARD_P))]
+CARD_T = END + .1 + rng.uniform(0, .5, len(CARD_P)) + CARD_P[:, 1] / 1600
+CARD_IM = Image.new("RGBA", (W, SH))
+for x, xy, f, c, _ in CARD:
+    ImageDraw.Draw(CARD_IM).text(xy, x, c + (255,), f, anchor="mm", stroke_width=1 if f.size < 100 else 0)
+CARD_IM = np.asarray(CARD_IM, np.float32) / 255
+CARD_OUT = 24.7
+
+
+def sheep(img, t):
+    """The animal of 2027 hops in after sunrise and stays for the message."""
+    t0 = 16.2
+    if t < t0 or t > 25.6: return
+    hops = min((t - t0) / .55, 5)
+    x = -130 + 57 * hops + (0 if t < END else 350 * K.ease((t - END - .6) / 1.6))
+    going = hops < 5 or END + .6 < t < END + 2.2
+    y = 1068 - 48 * abs(np.sin(np.pi * (hops if hops < 5 else (t - END - .6) / .533))) * going
+    if 23.6 < t < 24.2: y -= 90 * np.sin(np.pi * (t - 23.6) / .6)
+    g = 5
+    yy, xx = np.mgrid[-95:95:g, -115:150:g]
+    puffs = [(0, 0, 42), (-28, 4, 38), (28, 4, 38)]
+    puffs += [(64 * np.cos(k * .698), 36 * np.sin(k * .698), 25) for k in range(9)]
+    puffs += [(78, -52, 17)]                       # a tuft on the head
+    wool, tone = np.zeros(xx.shape, bool), np.zeros(xx.shape)
+    for i, (px, py, pr) in enumerate(puffs):       # each puff lit from the upper left
+        q = np.hypot(xx - px, yy - py) / pr
+        lit = .98 - .30 * q ** 3 - .10 * ((xx - px) + (yy - py)) / pr
+        tone = np.where(q < 1, lit, tone); wool |= q < 1
+    legs = (yy > 48) & (yy < 86) & ((abs(xx + 42) < 7) | (abs(xx + 18) < 7) | (abs(xx - 22) < 7) | (abs(xx - 46) < 7))
+    legs &= ~wool
+    head = np.hypot((xx - 88) / 26, (yy + 22) / 31) < 1
+    ear = np.hypot((xx - 54) / 17, (yy + 30) / 8) < 1
+    eye = np.hypot(xx - 96, yy + 27) < 5
+    cheek = np.hypot(xx - 88, yy + 11) < 6
+    tuft = np.hypot(xx - 78, yy + 52) < 17
+    col = np.where(wool[..., None], np.array([1, .95, .86]) * tone[..., None], 0.)
+    col = np.where(legs[..., None], [.72, .50, .42], col)
+    col = np.where(head[..., None], [.96, .76, .62], col)
+    col = np.where(ear[..., None], [.84, .58, .48], col)
+    col = np.where(cheek[..., None], [1, .48, .45], col)
+    col = np.where(tuft[..., None], np.array([1, .95, .86]) * tone[..., None], col)
+    col = np.where(eye[..., None], [.12, .08, .10], col)
+    horn = ear
+    m = wool | legs | head | horn
+    fade = K.ease((25.6 - t) / .8)
+    if fade < 1: m &= np.random.default_rng(5).uniform(0, 1, m.shape) < fade
+    px, py = x + xx[m], y + yy[m]
+    ok = px >= 0
+    splat(img, px[ok], py[ok], col[m][ok], g - 1)
+
+
+def plane(img, t):
+    """Paper plane: waits beside the message, then takes off."""
+    a = K.ease((t - END - 1.5) / .5)
+    if a <= 0 or t > 25.4: return
+    q = max(t - 23.9, 0)
+    x, y = 958 + 240 * q ** 2, 775 - 620 * q ** 1.7
+    d = Image.new("L", (W, SH)); D = ImageDraw.Draw(d)
+    r = 1.0
+    tri = [(-26, -4), (28, -26), (6, 28), (-3, 7)]
+    D.polygon([(x + r * i, y + r * j) for i, j in tri], outline=255, width=4)
+    D.line((x - 3, y + 7, x + 28, y - 26), 255, 4)
+    img += np.asarray(d, np.float32)[..., None] / 255 * np.array([1, .9, .65], np.float32) * a
+    if q > 0:
+        u = np.linspace(0, q, 160); u = u[u > q - .7]
+        tx, ty = 958 + 240 * u ** 2 - 20, 775 - 620 * u ** 1.7 + 14
+        j = np.random.default_rng(3).normal(0, 5, (len(u), 2))
+        splat(img, np.clip(tx + j[:, 0], 0, W + 9), ty + j[:, 1], np.linspace(.2, 1, len(u))[:, None] * [1.2, .85, .35], 3)
+
+
 KAN_T = 14.8 + rng.uniform(0, 1.1, len(KAN))
 
 
@@ -64,13 +165,13 @@ def project(P):
     return W / 2 + P[:, 0] * f, 715 - y * f, d
 
 
-def splat(img, x, y, col, size):
+def splat(img, x, y, col, size, glow=False):
     x, y = x.astype(int), y.astype(int)
     ok = (x >= 0) & (y >= 0) & (x < W - size) & (y < SH - size)
     x, y, col = x[ok], y[ok], col[ok]
     for j in range(size):
         for i in range(size):
-            img[y + j, x + i] = col
+            img[y + j, x + i] = np.maximum(img[y + j, x + i], col) if glow else col
 
 
 def scene(t):
@@ -113,7 +214,7 @@ def scene(t):
     base, peak = 1010, 770
     ax = np.abs(cx - 235)
     ridge = base - (base - peak) * np.exp(-np.maximum(ax - 28, 0) / 150)
-    fuji = (cy > ridge) & (ridge < base - 12) & (cy < base)
+    fuji = (cy > ridge) & (ridge < base - 30) & (cy < base)
     snow = fuji & (cy < peak + 62 + 14 * np.sin(cx * .16))
     tone = .16 + .6 * s
     gcol = np.where(fuji[..., None], np.array([.34, .30, .58]) * tone, gcol)
@@ -137,7 +238,7 @@ def scene(t):
     col = K.shade(Nt, C[live])
     col = col * (1 + s * np.array([.35, .08, -.02]))
     glow = np.exp(-(t - T[live]) * 5)[:, None]
-    if t > 18.3:
+    if t > END - .2:
         glow = glow + np.exp(-(SOLID_LIFE[live] - t) * 9)[:, None]
     col = col + glow * np.array([1, .75, .3])
     x, y, d = project(Pt)
@@ -161,12 +262,12 @@ def scene(t):
         c = np.clip((x // CW).astype(int), 0, COLS - 1)
         q = np.clip((y // CH).astype(int), 0, ROWS - 1)
         o = np.argsort(-d); o = o[d[o] < depth[q[o], c[o]] + .02]
-        splat(img, x[o], y[o], np.clip(col[o], 0, 1.4), size)
+        splat(img, x[o], y[o], np.clip(col[o], 0, 1.4), size, glow=out > 0)
     P, N, C, T = PINE
     live = t > T
     e = K.ease((t - T[live]) / 1.1)[:, None]
     p = PINE_FROM[live] * (1 - e) + P[live] * e
-    out = K.ease((t - 18.5) / 1.4)
+    out = K.ease((t - END) / 1.4)
     p = p + (PINE_FROM[live] - P[live]) * out * 1.3
     n = K.spin(N[live], t)
     col = K.shade(n, C[live] * 1.25, .06) * (1 + s * np.array([.5, .1, 0]))
@@ -187,6 +288,33 @@ def scene(t):
         col = C[live] * (.55 + .28 * p[:, 2:3] + .7 * x[:, None])
         col += np.exp(-(t - T[live]) * 3)[:, None]
         dots(p + [0, out * 2, 0], np.clip(col, .08, 1.4) * (1 - out), 4)
+    # new year's eve: 20|26 becomes 20|27 on the stroke of midnight
+    since = t - MIDNIGHT
+    if t < 15.9:
+        beat = np.exp(-((-since) % 1 < 1) * ((since % 1) * 5)) if since < 0 else np.exp(-since * 1.5)
+        lit = K.ease(t / 1.2) * (.42 + (.35 if since > -5 else .12) * beat + (.35 if since > 0 else 0))
+        gold = np.array([1.15, .82, .36])
+        hand = t > KAN_T.min()
+        keep = lambda p: p[np.random.default_rng(9).uniform(0, 1, len(p)) > (K.ease((t - 14.8) / 1.1) if hand else 0)]
+        for p in (keep(Y20), keep(Y2)):
+            splat(img, p[:, 0], p[:, 1], np.tile(gold * lit, (len(p), 1)), 3)
+        if since < .9:
+            e = np.clip(since / .9, 0, 1)
+            v = np.random.default_rng(4).normal(0, 1, Y6.shape)
+            p = Y6 + v * 90 * e + [0, 260 * e * e]
+            splat(img, p[:, 0], p[:, 1], np.tile(gold * lit * (1 - e), (len(p), 1)) if e == 0 else
+                  np.tile(gold * (1 - e), (len(p), 1)), 3, glow=True)
+        if since > 0:
+            e = K.ease(since / .5)
+            p = keep(Y7); v = np.random.default_rng(6).normal(0, 1, p.shape)
+            p = p + v * 150 * (1 - e)
+            splat(img, p[:, 0], p[:, 1], np.tile(gold * (lit + .5 * np.exp(-since * 2)) , (len(p), 1)), 3)
+    if 0 < since < 2.6:   # midnight burst from the bamboo
+        r = 520 * SPARK[:, 2] * (1 - np.exp(-since * 2.2))
+        x, y = W / 2 + SPARK[:, 0] * r, 330 + SPARK[:, 1] * r + 90 * since ** 2
+        b = np.clip(1.3 - since / 2, 0, 1) * (.6 + .4 * np.sin(since * 30 + np.arange(700)))
+        splat(img, x, y, b[:, None] * np.array([1.4, 1.0, .5]), 4, glow=True)
+        img += np.float32(.22 * np.exp(-since * 5)) * np.array([1, .7, .35], np.float32)
     # gold dust, then kanji
     g = K.ease((t - 14.2) / 1.5) * (1 - out)
     if g > 0:
@@ -194,13 +322,33 @@ def scene(t):
         y = (DUST[:, 1] + DUST[:, 2] * t) % SH
         b = g * (.5 + .5 * np.sin(t * 5 + DUST[:, 3])) ** 2
         k = b > .12
-        splat(img, x[k], y[k], b[k][:, None] * np.array([1.2, .85, .35]), 3)
+        splat(img, x[k], y[k], b[k][:, None] * np.array([1.2, .85, .35]), 3, glow=True)
     live = t > KAN_T
     if live.any() and out < 1:
         e = K.ease((t - KAN_T[live]) / 1.1)[:, None]
         p = KAN_FROM[live] * (1 - e) + KAN[live] * e + (KAN[live] - KAN_FROM[live]) * out * [.3, .8]
         sh = 1 + .25 * np.sin(KAN[live][:, 0] * .02 + KAN[live][:, 1] * .02 - t * 4)
-        splat(img, p[:, 0], p[:, 1], sh[:, None] * np.array([1.15, .88, .42]) * (.4 + .6 * e) * (1 - out), 3)
+        splat(img, p[:, 0], p[:, 1], sh[:, None] * np.array([1.15, .88, .42]) * (.4 + .6 * e) * (1 - out), 3, glow=True)
+
+    # closing card
+    if t > END:
+        dim = K.ease((t - END - .3) / 1.0) * K.ease((25.8 - t) / .9)
+        img *= 1 - .62 * dim
+    sheep(img, t)
+    if t > END:
+        live = t > CARD_T
+        gone = K.ease((t - CARD_OUT) / 1.1)
+        e = K.ease((t - CARD_T[live]) / .8)[:, None]
+        p = CARD_FROM[live] * (1 - e) + CARD_P[live] * e
+        p = p + (CARD_P[live] - CARD_FROM[live]) * gone * [.7, .9] - [0, 160 * gone]
+        crisp = K.ease((t - END - 1.5) / .5) * (t < CARD_OUT)
+        if live.any() and crisp < 1 and gone < 1:
+            k = np.random.default_rng(8).uniform(0, 1, live.sum()) >= gone
+            splat(img, p[k][:, 0], p[k][:, 1], CARD_C[live][k] * (.35 + .65 * e[k]) * (1 - gone), 3, glow=True)
+        if crisp > 0:
+            al = CARD_IM[..., 3:] * crisp
+            img = img * (1 - al) + CARD_IM[..., :3] * al
+        plane(img, t)
 
     # bloom
     small = Image.fromarray((np.clip(img - .45, 0, 1) * 255).astype(np.uint8)).resize((W // 4, SH // 4), Image.BILINEAR)
@@ -209,7 +357,7 @@ def scene(t):
     return img, chars
 
 
-TAU3 = 2 * np.pi * .4
+TAU3 = np.pi
 SRC = (Path(__file__).parent / "kadomatsu.py").read_text().rstrip().split("\n")
 COLORS = [(Comment, "#6b7280"), (Keyword.Constant, "#b48ce8"), (Keyword, "#b48ce8"),
           (Name.Function, "#7aa2f7"), (Name.Builtin, "#7aa2f7"), (Number, "#e8895a"),
@@ -242,7 +390,7 @@ def cursor(t):
         a = K.CAST[n][0]
         b = K.CAST[names[i + 1]][0] if i + 1 < len(names) else K.CAST[n][1]
         keys += [(a + .4, at(n)), (b - .1, at(m) - 3)]
-    keys += [(16.4, at("build")), (19.2, at("spin") - 3), (20, at("komo"))]
+    keys += [(16.4, at("build")), (END + .6, at("spin") - 3), (DUR, at("spin"))]
     return float(np.interp(t, *zip(*keys)))
 
 
@@ -253,9 +401,9 @@ def frame(i):
     top = Image.fromarray(np.clip(img * 255 + dither, 0, 255).astype(np.uint8))
     im = Image.new("RGB", (W, H), "#0c0f16"); im.paste(top)
     d = ImageDraw.Draw(im)
-    spell = "new year" if t > 17 else [n for n, (a, _) in K.CAST.items() if t >= a][-1]
-    deg = (360 * (t - 17.8) / 10) % 360
-    d.text((34, 1176), f"spell {spell:<10} rotation {deg:06.2f}°   chars {chars:,}", "#c4b8b4", font(23))
+    spell = "hitsuji" if t > 17 else [n for n, (a, _) in K.CAST.items() if t >= a][-1]
+    clock = datetime(2027, 1, 1) + timedelta(seconds=t - MIDNIGHT)
+    d.text((34, 1186), f"{clock:%Y-%m-%d %H:%M:%S}   spell {spell:<9} {f'chars {chars:,}' if chars else ""}", "#c4b8b4", font(23))
     d.rectangle((0, SH, W, SH + 64), "#0a0c12")
     d.line((0, SH, W, SH), "#252a35"); d.line((0, SH + 64, W, SH + 64), "#252a35")
     d.text((34, SH + 32), "kadomatsu.py", "#a9adb8", font(25), anchor="lm")
@@ -270,7 +418,32 @@ def frame(i):
     p = np.asarray(pane).copy()
     lo, hi = max(y, 0), min(y + LH, view)
     p[lo:hi] = np.clip(p[lo:hi].astype(int) + [30, 17, 6], 0, 255); p[lo:hi, :6] = (224, 149, 74)
+    if t > END + .9:
+        p = np.asarray(prompt(t - END - .9, view))
     im.paste(Image.fromarray(p), (0, top_y))
+    return im
+
+
+REPL = [(">>> year += 1", .0), ("2027", .6),
+        ('>>> wish = "あけましておめでとう"', .8), ('>>> share(wish, to="大切な人")', 1.9)]
+
+
+def prompt(t, view):
+    """The code pane ends as a Python prompt, typing the wish."""
+    im = Image.new("RGB", (W, view), "#0c0f16")
+    d, y = ImageDraw.Draw(im), 40
+    for line, t0 in REPL:
+        if t < t0: break
+        n = int((t - t0) * 30) if line[0] == ">" else 99
+        x, quoted = 34, False
+        for j, ch in enumerate(line[:max(n, 4)]):
+            quoted ^= ch == '"'
+            c = "#e0954a" if j < 3 and line[0] == ">" else "#9bc58a" if quoted or ch == '"' else "#e8895a" if ch.isdigit() else "#cfd3dc"
+            f = JPF(36) if ord(ch) > 0x2000 else font(36)
+            d.text((x, y + 38), ch, c, f, anchor="ls"); x += f.getlength(ch)
+        cur = (x + 4, y + 6, x + 22, y + 46)
+        y += 68
+    if t * 2 % 1 < .6: d.rectangle(cur, "#e0954a")
     return im
 
 
