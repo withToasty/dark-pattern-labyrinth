@@ -1,4 +1,4 @@
-"""Original wafu soundtrack for render.py, synthesised from scratch.
+"""Original, cheerful wafu soundtrack for render.py, synthesised from scratch.
   python3 music.py out.wav
 Beat 0 is midnight (12.4 s). One beat is 0.55 s, so the sheep lands on beats
 7-12, the kadomatsu scatters on 13 and the paper plane leaves on 21.
@@ -44,18 +44,6 @@ def koto(m, dur=2.6, bend=0.0, bright=0.5):
     return x / np.abs(x).max()
 
 
-def shaku(m, dur, scoop=1.0):
-    t = np.arange(int(dur * SR)) / SR
-    vib = .28 * np.clip((t - .35) / .6, 0, 1) * np.sin(2 * np.pi * 5.1 * t)
-    ph = 2 * np.pi * np.cumsum(hz(m + vib - scoop * np.exp(-t / .07))) / SR
-    env = np.minimum(1, t / .11) * np.minimum(1, (dur - t) / .22) * (1 + .12 * np.sin(2 * np.pi * 5.1 * t))
-    tone = np.sin(ph) + .34 * np.sin(2 * ph) + .16 * np.sin(3 * ph) + .05 * np.sin(4 * ph)
-    F = np.fft.rfft(rng.normal(0, 1, len(t))); fr = np.fft.rfftfreq(len(t), 1 / SR)
-    air = np.fft.irfft(F * np.exp(-((fr - 2.1 * hz(m)) / (1.1 * hz(m))) ** 2), len(t))
-    air /= np.abs(air).max()
-    return (tone * .6 + air * (.16 + .6 * np.exp(-t / .06))) * env
-
-
 def taiko(f=62, dur=1.5, hard=1.0):
     t = np.arange(int(dur * SR)) / SR
     ph = 2 * np.pi * np.cumsum(f * (1 + .9 * np.exp(-t / .028))) / SR
@@ -67,14 +55,6 @@ def taiko(f=62, dur=1.5, hard=1.0):
 def rim():
     t = np.arange(int(.16 * SR)) / SR
     return (np.sin(2 * np.pi * 1150 * t) + .6 * np.sin(2 * np.pi * 1790 * t)) * np.exp(-t / .018)
-
-
-def bell(f=98, dur=8):
-    """Temple bell: inharmonic partials, each pair slightly detuned so it beats."""
-    t = np.arange(int(dur * SR)) / SR; x = 0 * t
-    for r, a, d in [(1, 1, 4.5), (2.0, .75, 3.2), (2.74, .5, 2.0), (3.76, .38, 1.3), (5.4, .25, .8), (6.9, .15, .4)]:
-        x += a * np.exp(-t / d) * (np.sin(2 * np.pi * f * r * t) + .6 * np.sin(2 * np.pi * (f * r + .9) * t))
-    return x * np.minimum(1, t / .004) * np.minimum(1, (dur - t) / .5) / 3
 
 
 def suzu(dur=.7):
@@ -95,61 +75,111 @@ def gliss(b0, b1, scale, gain):
         put(koto(m, 2.0, bright=.8), at(b0 + (b1 - b0) * u), gain * (.55 + .45 * u), -.5 + u, .4)
 
 
-# D miyako-bushi for the old year, D major pentatonic for the new one
-MIYAKO = [m + o for o in (50, 62, 74) for m in (0, 1, 5, 7, 8)]
-BRIGHT = [m + o for o in (50, 62, 74) for m in (0, 2, 4, 7, 9)]
+def fue(m, dur, scoop=.5):
+    """Festival flute: bright, little breath, quick light vibrato."""
+    t = np.arange(int(dur * SR)) / SR
+    vib = .16 * np.clip((t - .15) / .3, 0, 1) * np.sin(2 * np.pi * 6 * t)
+    ph = 2 * np.pi * np.cumsum(hz(m + vib - scoop * np.exp(-t / .025))) / SR
+    env = np.minimum(1, t / .025) * np.minimum(1, (dur - t) / .07)
+    air = rng.normal(0, 1, len(t)) * (.02 + .16 * np.exp(-t / .02))
+    return (np.sin(ph) + .28 * np.sin(2 * ph) + .10 * np.sin(3 * ph) + air) * env
 
-# --- 31 December: bell, sparse koto, a distant flute
-put(bell(), .15, .55, 0, .5)
-phrase([(-20, 62), (-18.5, 69), (-18, 70, 2.6, 1.0), (-17, 69), (-16, 67), (-15.5, 63), (-15, 62),
-        (-14, 74), (-13.5, 70), (-13, 69), (-12, 67), (-11.5, 69), (-11, 70, 2.6, 1.0), (-10, 69), (-9.5, 67),
-        (-9, 63), (-8, 62), (-7.5, 63), (-7, 67), (-6.5, 69), (-6, 70), (-5.5, 74), (-5, 75, 2.4, 1.0)], koto, .34, -.2)
-phrase([(-20, 50), (-16, 55), (-12, 50), (-8, 46), (-6, 51), (-4, 57)], lambda m: koto(m, 3.6, bright=.2), .34, .15)
-phrase([(-16, 81, 1.5), (-13.2, 82, .5, .3), (-12.2, 81, 1.9), (-8, 79, .9), (-6.3, 82, .55, .3), (-5.3, 81, 2.0)], shaku, .13, .35, .6)
-for b in (-20, -16, -12, -8): put(taiko(55, hard=.4), at(b), .30, 0, .35)
-for b in (-18, -14, -10, -8.5): put(rim(), at(b), .10, .4, .5)
-# drum roll that tightens, then a breath of silence before midnight
-b, gap = -6.0, 1.0
-while b < -.75:
-    put(taiko(70 + 2 * (b + 6), .7, .6), at(b), .14 + .34 * ((b + 6) / 5.3) ** 1.5, .15 * np.sin(b * 9), .25)
-    b += gap; gap = max(gap * .84, .115)
-gliss(-2.4, -.7, MIYAKO, .20)
 
-# --- midnight
-put(bell(73.4), at(0), .60, 0, .5); put(taiko(50, 2.2), at(0), .95, 0, .4); put(suzu(1.0), at(0), .22, .3, .5)
-for m in (50, 57, 62, 66, 69, 74): put(koto(m, 3.5, bright=.9), at(0) + (m - 50) * .0025, .26, (m - 62) / 24, .4)
+def kane(open_=True):
+    """Small hand gong of the matsuri band: chan / chiki."""
+    t = np.arange(int(.5 * SR)) / SR
+    x = sum(a * np.sin(2 * np.pi * f * t) for f, a in [(2093, 1), (3310, .7), (4870, .5), (6700, .3)])
+    return x * np.exp(-t / (.13 if open_ else .025)) / 2
 
-# --- 1 January: a tune over running koto
-arp = {0: (62, 69, 74, 69), 4: (59, 66, 71, 66), 8: (55, 62, 71, 62), 12: (57, 64)}
-for b0, ns in arp.items():
-    for k in range(8 if b0 < 12 else 2):
-        put(koto(ns[k % len(ns)], 1.4, bright=.35), at(b0 + k / 2), .17, .35, .3)
-phrase([(0, 38), (2, 45), (4, 47), (6, 42), (8, 43), (10, 38), (12, 45)], lambda m: koto(m + 12, 2.5, bright=.2), .36, 0)
-tune = [(1, 78), (1.5, 81), (2, 83), (3, 81), (3.5, 78), (4, 76), (4.5, 78), (5, 81), (6, 78), (6.5, 76),
-        (7, 74), (7.5, 76), (8, 78), (9, 83), (9.5, 81), (10, 86), (11, 83), (11.5, 81), (12, 81), (12.5, 83)]
-phrase(tune, lambda m: koto(m, 2.2, bright=.8), .30, -.25)
-phrase([(1, 78, .75), (2, 83, .95), (3, 81, .5), (4, 76, .5), (5, 81, 1.0, .5), (7, 74, .5), (8, 78, 1.0),
-        (10, 86, 1.0, .6), (11, 83, .5), (12, 81, 1.0)], shaku, .13, .3, .5)
-for b in range(1, 13):
-    put(taiko(58, 1.1, .8), at(b), .52 if b % 4 == 0 else .30 if b % 2 == 0 else .0, 0, .25)
-    put(taiko(120, .35, 1.0), at(b + .5), .15, .3, .2)
-    if b % 4 == 3: put(taiko(120, .35), at(b + .75), .13, .3, .2)
-for b in range(7, 13): put(suzu(), at(b), .15, -.5 + (b - 7) * .1, .4)      # the sheep
 
-# --- scatter, message, paper plane
-put(taiko(50, 2.0), at(13), .75, 0, .45); put(suzu(1.0), at(13), .18, 0, .5)
-gliss(13, 14.6, BRIGHT[::-1], .20)
-phrase([(15, 74), (15.5, 78), (16, 81), (17, 83, 2.6, 0), (18, 81), (18.5, 78), (19, 76), (20, 78), (20.5, 81)],
-       lambda m, d=3.0, b=0: koto(m, d, b, .6), .30, -.2, .45)
-phrase([(15, 50), (17, 55), (19, 57)], lambda m: koto(m, 3.5, bright=.2), .36, .1, .4)
-phrase([(16, 81, 1.0), (18, 78, .5), (19, 76, 1.05, .5)], shaku, .12, .3, .6)
-gliss(21, 22.3, BRIGHT[5:] + [86], .20); put(suzu(1.2), at(21), .2, .5, .6)
-for m in (50, 57, 62, 66, 69, 74, 86): put(koto(m, 3.0, bright=.6), at(22.6) + (m - 50) * .004, .24, (m - 64) / 24, .5)
-put(taiko(50, 1.8, .4), at(22.6), .45, 0, .5); put(bell(146.8, 4), at(22.6), .12, 0, .5)
+def clap():
+    t = np.arange(int(.2 * SR)) / SR
+    e = sum(np.where(t >= o, np.exp(-np.clip(t - o, 0, 1) / d), 0) for o, d in [(0, .006), (.011, .006), (.021, .045)])
+    n = rng.normal(0, 1, len(t))
+    return (n - np.convolve(n, np.ones(24) / 24, "same")) * e / 2.5
+
+
+def groove(b0, b1, level):
+    """don, doko-don: taiko and bass drum with kane chatter and claps."""
+    for b in range(b0, b1):
+        put(taiko(66, .8, .9), at(b), (.44 if b % 2 == 0 else .20) * level, 0, .15)
+        for o, g in ((.5, .16), (.75, .12)): put(taiko(150, .25), at(b + o), g * level, .3, .15)
+        put(kane(), at(b), .055 * level, .45, .2)
+        for o in (.5, .75): put(kane(False), at(b + o), .06 * level, .45, .2)
+        if b % 2: put(clap(), at(b), .26 * level, -.25, .25)
+
+
+def comp(b0, b1, chord, gain):
+    """Bouncing koto: bass on the beat, chord on the off-beat."""
+    b = b0
+    while b < b1:
+        put(koto(chord[0] + (0 if int(b - b0) % 2 == 0 else 7), .9, bright=.4), at(b), gain * 1.5, 0, .15)
+        for k, m in enumerate(chord[1:]):
+            put(koto(m, .7, bright=.6), at(b + .5) + k * .006, gain * .62, .35, .2)
+        b += 1
+
+
+pluck = lambda m, d=1.5: koto(m, d, bright=.9)
+
+# major pentatonic all the way: D for the old year, up to E for the new one
+SCALE_D = [m + o for o in (62, 74) for m in (0, 2, 4, 7, 9)] + [86]
+SCALE_E = [m + 2 for m in SCALE_D]
+
+# --- 31 December: a light, skipping tune that keeps adding players
+for b0, b1, c in [(-22, -18, (50, 66, 69, 74)), (-18, -14, (47, 66, 71, 74)), (-14, -10, (55, 67, 71, 74)),
+                  (-10, -6, (45, 64, 69, 73)), (-6, -3, (55, 67, 71, 74)), (-3, -1, (47, 63, 66, 71))]:
+    comp(b0, b1, c, .24)
+tune_a = [(-22, 81), (-21.5, 78), (-21, 81), (-20.5, 83), (-20, 86), (-19, 83), (-18.5, 81),
+          (-18, 83), (-17.5, 81), (-17, 78), (-16.5, 81), (-16, 83), (-15, 78), (-14.5, 76),
+          (-14, 83), (-13.5, 86), (-13, 83), (-12.5, 81), (-12, 83), (-11.5, 86), (-11, 90), (-10.5, 88),
+          (-10, 88), (-9.5, 85), (-9, 81), (-8.5, 85), (-8, 88), (-7.5, 90), (-7, 88), (-6.5, 85),
+          (-6, 86), (-5.5, 83), (-5, 86), (-4.5, 90), (-4, 91), (-3.5, 90)]
+phrase(tune_a, pluck, .34, -.2, .25)
+phrase([(-14, 83, .5), (-13, 83, .25), (-12.5, 81, .25), (-12, 83, .25), (-11.5, 86, .25), (-11, 90, .5),
+        (-10, 88, .5), (-9, 81, .25), (-8.5, 85, .25), (-8, 88, .25), (-7.5, 90, .25), (-7, 88, .5),
+        (-6, 86, .5), (-5, 86, .25), (-4.5, 90, .25), (-4, 91, .7)], fue, .10, .3, .35)
+put(suzu(), at(-22), .18, .3, .4)
+for b in range(-22, -14): put(rim(), at(b + .5), .14, .4, .3)
+for b in range(-18, -14): put(clap(), at(b), .16 if b % 2 else 0, -.25, .25)
+groove(-14, -6, .75); groove(-6, -3, .9)
+b, gap = -3.0, .25                                  # quick roll, then a tiny breath
+while b < -.7:
+    put(taiko(90 + 14 * (b + 3), .4, .9), at(b), .20 + .10 * (b + 3), .2 * np.sin(b * 9), .15)
+    b += gap; gap = max(gap * .95, .125)
+gliss(-2.4, -.7, SCALE_E, .30)
+
+# --- midnight, one step brighter
+put(taiko(60, 1.6), at(0), .85, 0, .25); put(suzu(1.0), at(0), .30, .3, .4); put(kane(), at(0), .16, -.3, .4)
+for m in (52, 59, 64, 68, 71, 76, 80, 83, 88): put(koto(m, 2.5, bright=1), at(0) + (m - 52) * .0015, .24, (m - 70) / 30, .3)
+for b0, b1, c in [(0, 4, (52, 68, 71, 76)), (4, 6, (47, 66, 71, 75)), (6, 8, (49, 68, 73, 76)),
+                  (8, 10, (57, 69, 73, 76)), (10, 12, (47, 66, 71, 75)), (12, 13, (52, 68, 71, 76))]:
+    comp(b0, b1, c, .26)
+tune_b = [(.5, 80), (1, 83), (1.5, 85), (2, 88), (2.5, 85), (3, 83), (3.5, 85),
+          (4, 83), (4.5, 80), (5, 78), (5.5, 80), (6, 85), (6.5, 83), (7, 80), (7.5, 83),
+          (8, 85), (8.5, 88), (9, 90), (9.5, 88), (10, 90), (10.5, 92), (11, 90), (11.5, 87),
+          (12, 88), (12.5, 92)]
+phrase(tune_b, pluck, .36, -.2, .25)
+phrase([(b, m, .26 if b != 2 else .28) for b, m in tune_b], fue, .115, .3, .35)
+groove(1, 13, 1.0)
+for b in range(7, 13): put(suzu(), at(b), .20, -.5 + (b - 7) * .1, .3)      # the sheep
+
+# --- scatter, message (still skipping, just lighter), paper plane
+put(taiko(60, 1.4), at(13), .70, 0, .3); put(suzu(1.0), at(13), .24, 0, .4)
+gliss(13, 14, SCALE_E[::-1], .26)
+for b0, b1, c in [(14, 16, (57, 69, 73, 76)), (16, 18, (52, 68, 71, 76)), (18, 20, (57, 69, 73, 76)), (20, 22, (47, 66, 71, 75))]:
+    comp(b0, b1, c, .24)
+tune_c = [(14, 85), (14.5, 83), (15, 85), (15.5, 88), (16, 83), (17, 80), (17.5, 83),
+          (18, 85), (18.5, 83), (19, 85), (19.5, 88), (20, 90), (20.5, 87), (21, 90)]
+phrase(tune_c, pluck, .36, -.2, .3)
+phrase([(b, m, .45 if b in (16, 21) else .26) for b, m in tune_c], fue, .09, .3, .4)
+groove(14, 21, .6)
+gliss(21, 22.2, SCALE_E, .28); put(suzu(1.0), at(21), .24, .5, .4)
+for m in (52, 59, 64, 68, 71, 76, 83, 88): put(koto(m, 2.4, bright=.9), at(22.5) + (m - 52) * .002, .28, (m - 70) / 30, .35)
+put(taiko(60, 1.2), at(22.5), .6, 0, .3); put(suzu(1.0), at(22.5), .24, -.2, .4); put(kane(), at(22.5), .12, .3, .4)
 
 # --- hall reverb and mix
 L = int(2.4 * SR); tt = np.arange(L) / SR
-ir = rng.normal(0, 1, (L, 2)) * np.exp(-tt / .5)[:, None]
+ir = rng.normal(0, 1, (L, 2)) * np.exp(-tt / .28)[:, None]
 k = np.ones(6) / 6
 ir = np.stack([np.convolve(ir[:, c], k, "same") for c in (0, 1)], 1)
 ir[:int(.018 * SR)] = 0; ir /= np.sqrt((ir ** 2).sum(0))
@@ -159,10 +189,10 @@ mix = dry[:N] + rev * .9
 F = np.fft.rfft(mix, axis=0); fr = np.fft.rfftfreq(N, 1 / SR)
 mix = np.fft.irfft(F * (fr ** 4 / (fr ** 4 + 32 ** 4))[:, None], N, 0)
 t = np.arange(N) / SR
-# hold the breath just before midnight; lift the quiet closing message
-mix *= np.interp(t, [0, 12.02, 12.2, 12.385, 12.395, 20.2, 21.0, 24.6, 25], [1, 1, .1, .06, 1, 1, 1.5, 1.5, 1.2])[:, None]
+# hold the breath just before midnight; lift the closing message a little
+mix *= np.interp(t, [0, 12.02, 12.2, 12.385, 12.395, 19.6, 20.4], [1, 1, .1, .06, 1, 1, 1.15])[:, None]
 mix *= np.clip((DUR - .03 - t) / 1.1, 0, 1)[:, None] ** 1.5
-mix = np.tanh(mix / np.abs(mix).max() * 1.7) * .84
+mix = np.tanh(mix / np.abs(mix).max() * 1.7) * .70
 
 if __name__ == "__main__":
     with wave.open(sys.argv[1], "wb") as w:
