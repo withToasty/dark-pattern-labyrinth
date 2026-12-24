@@ -1,6 +1,9 @@
 """Render kadomatsu.py to a vertical MP4.
   python3 render.py out.mp4          full video
   python3 render.py out.png 17.0     single frame at t seconds
+Add the soundtrack:
+  python3 music.py music.wav
+  ffmpeg -i out.mp4 -i music.wav -c:v copy -c:a aac -b:a 256k final.mp4
 """
 import subprocess, sys
 from datetime import datetime, timedelta
