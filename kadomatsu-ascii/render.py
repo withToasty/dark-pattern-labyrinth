@@ -14,6 +14,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pygments import lex
 from pygments.lexers import PythonLexer
 from pygments.token import Comment, Keyword, Name, Number, String, Token
+import brush
 import kadomatsu as K
 
 W, H, SH, FPS, DUR = 1080, 1920, 1240, 30, 26
@@ -77,18 +78,13 @@ def moonlit(P, col, t):
     return col * (1 - k) + lum * np.array([.62, .82, 1.38]) * k
 
 
-def kanji_points():
-    pts = []
-    f = ImageFont.truetype(JP[0], 176, index=int(JP[1] or 0))
-    for ch, x, y in [("謹", 950, 440), ("賀", 950, 640), ("新", 130, 440), ("年", 130, 640)]:
-        im = Image.new("L", (W, SH))
-        ImageDraw.Draw(im).text((x, y), ch, 255, f, anchor="mm")
-        yy, xx = np.nonzero(np.asarray(im)[::4, ::4] > 110)
-        pts.append(np.c_[xx * 4, yy * 4])
-    return np.concatenate(pts).astype(float)
-
-
-KAN = kanji_points()
+BRUSH = Path(__file__).parent / "fonts/YujiSyuku-subset.ttf"
+_ink = [brush.write(ch, xy, 212, BRUSH, a, b) for ch, xy, a, b in [
+    ("謹", (946, 425), 14.0, 15.1), ("賀", (946, 655), 15.15, 16.0),
+    ("新", (134, 425), 16.1, 16.95), ("年", (134, 655), 17.0, 17.5)]]
+KAN, KAN_T, TIP, TIP_T = (np.concatenate(c) for c in zip(*_ink))
+KAN_FROM = np.c_[rng.uniform(0, W, len(KAN)), rng.uniform(0, SH, len(KAN))]
+LEAF = rng.uniform(.78, 1.12, len(KAN))            # uneven gold leaf
 
 
 def text_points(text, xy, f, step):
@@ -104,17 +100,16 @@ Y20 = text_points("20", (134, 540), YF, 4)
 Y2 = text_points("2 ", (946, 540), YF, 4)
 Y6, Y7 = (text_points(c, (946, 540), YF, 4) for c in (" 6", " 7"))
 Y27 = np.concatenate([Y2, Y7])
-KAN_FROM = np.where(KAN[:, :1] < W / 2, Y20[rng.integers(0, len(Y20), len(KAN))],
-                    Y27[rng.integers(0, len(Y27), len(KAN))])
 SPARK = np.c_[rng.normal(0, 1, (700, 2)), rng.uniform(.5, 1.6, 700)]
 SPARK[:, :2] /= np.linalg.norm(SPARK[:, :2], axis=1, keepdims=True)
 
 # closing card
 JPF = lambda s: ImageFont.truetype(JP[0], s, index=int(JP[1] or 0))
+BF = lambda s: ImageFont.truetype(str(BRUSH), s)
 CARD = [("2027", (W / 2, 300), font(230, "Bold"), (255, 214, 120), 4),
-        ("「あけましておめでとう」を", (W / 2, 515), JPF(72), (255, 246, 230), 3),
-        ("いちばんに伝えたい人へ。", (W / 2, 625), JPF(72), (255, 246, 230), 3),
-        ("この動画を送って、新年のごあいさつに", (W / 2 - 36, 775), JPF(42), (255, 214, 120), 3)]
+        ("「あけましておめでとう」を", (W / 2, 515), BF(74), (255, 246, 230), 3),
+        ("いちばんに伝えたい人へ。", (W / 2, 625), BF(74), (255, 246, 230), 3),
+        ("この動画を送って、新年のごあいさつに", (W / 2 - 36, 775), BF(46), (255, 214, 120), 3)]
 CARD_P = [text_points(x, xy, f, st) for x, xy, f, _, st in CARD]
 CARD_C = np.concatenate([np.tile(np.array(c[3]) / 255, (len(p), 1)) for c, p in zip(CARD, CARD_P)])
 CARD_P = np.concatenate(CARD_P)
@@ -188,7 +183,6 @@ def plane(img, t):
         splat(img, np.clip(tx + j[:, 0], 0, W + 9), ty + j[:, 1], np.linspace(.2, 1, len(u))[:, None] * [1.2, .85, .35], 3)
 
 
-KAN_T = 14.8 + rng.uniform(0, 1.1, len(KAN))
 
 
 def project(P):
@@ -332,12 +326,11 @@ def scene(t):
         dots(p + [0, out * 2, 0], np.clip(col, .08, 1.4) * (1 - out), round(4 * max(zoom, 1)))
     # new year's eve: 20|26 becomes 20|27 on the stroke of midnight
     since = t - MIDNIGHT
-    if 9.9 < t < 15.9:
+    if 9.9 < t < 16.2:
         beat = np.exp(-(since % 1) * 5) if since < 0 else np.exp(-since * 1.5)
         lit = K.ease((t - 9.9) / 1.2) * (.42 + (.35 if since > -5 else .12) * beat + (.35 if since > 0 else 0))
         gold = np.array([1.15, .82, .36])
-        hand = t > KAN_T.min()
-        keep = lambda p: p[np.random.default_rng(9).uniform(0, 1, len(p)) > (K.ease((t - 14.8) / 1.1) if hand else 0)]
+        keep = lambda p: p[np.random.default_rng(9).uniform(0, 1, len(p)) >= K.ease((t - (13.7 if p[0, 0] > W / 2 else 15.5)) / .6)]
         for p in (keep(Y20), keep(Y2)):
             splat(img, p[:, 0], p[:, 1], np.tile(gold * lit, (len(p), 1)), 3)
         if since < .9:
@@ -373,11 +366,18 @@ def scene(t):
         k = b > .12
         splat(img, x[k], y[k], b[k][:, None] * np.array([1.2, .85, .35]), 3, glow=True)
     live = t > KAN_T
-    if live.any() and out < 1:
-        e = K.ease((t - KAN_T[live]) / 1.1)[:, None]
-        p = KAN_FROM[live] * (1 - e) + KAN[live] * e + (KAN[live] - KAN_FROM[live]) * out * [.3, .8]
-        sh = 1 + .25 * np.sin(KAN[live][:, 0] * .02 + KAN[live][:, 1] * .02 - t * 4)
-        splat(img, p[:, 0], p[:, 1], sh[:, None] * np.array([1.15, .88, .42]) * (.4 + .6 * e) * (1 - out), 3, glow=True)
+    if live.any() and out < 1:                     # the brush: white-hot at the tip, cooling to gold
+        p = KAN[live] + (KAN[live] - KAN_FROM[live]) * out * [.3, .8]
+        sh = LEAF[live] * (.92 + .22 * np.sin(KAN[live] @ [.02, .02] - t * 4))
+        hot = np.exp(-(t - KAN_T[live]) * 6)[:, None]
+        col = sh[:, None] * np.array([1.12, .82, .34]) * (1 - hot) + np.array([1.4, 1.3, 1.05]) * hot
+        splat(img, p[:, 0], p[:, 1], col * (1 - out), 3, glow=out > 0)
+        k = (TIP_T > t - .5) & (TIP_T <= t)        # flecks shaken off the brush
+        if k.any():
+            age = t - TIP_T[k]; v = np.random.default_rng(11).normal(0, 1, TIP.shape)[k]
+            q = TIP[k] + v * [70, 45] * age[:, None] + np.c_[0 * age, 190 * age ** 2]
+            splat(img, q[:, 0], q[:, 1], (1 - age / .5)[:, None] * np.array([1.3, .95, .45]), 3, glow=True)
+            splat(img, TIP[k][-1:, 0] - 4, TIP[k][-1:, 1] - 4, np.array([[1.6, 1.5, 1.2]]), 9, glow=True)
 
     # closing card
     if t > END:
