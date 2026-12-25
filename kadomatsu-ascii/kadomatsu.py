@@ -11,10 +11,10 @@ CREAM, RED = (0.98, 0.92, 0.70), (0.93, 0.16, 0.16)
 WHITE, GOLD = (1.00, 0.95, 0.90), (1.00, 0.76, 0.28)
 
 # when each spell is cast, in seconds
-CAST = dict(komo=(0.0, 1.8), bamboo=(1.4, 4.2),
+CAST = dict(komo=(0.5, 2.1), bamboo=(1.4, 4.2),
             pine=(3.8, 6.8), rope=(6.4, 8.4),
-            plum=(8.0, 10.6), ribbon=(10.2, 12.8),
-            sunrise=(12.4, 16.0), kinpun=(14.6, 17.0))
+            plum=(8.0, 10.6), ribbon=(10.2, 12.4),
+            slash=(12.4, 12.8), sunrise=(12.8, 16.0), kinpun=(14.6, 17.0))
 
 
 def ease(x):
@@ -32,7 +32,7 @@ def paint(color, n, vary=0.0):
     return np.array(color) * v
 
 
-def komo(n=30000):
+def komo(n=70000):
     # the straw mat wrapped around the base
     a, h = rng.uniform(0, TAU, n), rng.uniform(0, 1, n)
     r = 0.86 + 0.16 * (1 - h) ** 3 + 0.02 * np.sin(a * 46)
@@ -42,28 +42,29 @@ def komo(n=30000):
     return P, N, C, when("komo", h)
 
 
-def bamboo(x, z, top, n=26000, r=0.23, slant=2.3):
-    # three stalks, sliced on the diagonal
-    a, y = rng.uniform(0, TAU, n), rng.uniform(1.0, top + 0.6, n)
+def bamboo(x, z, top, old=False, n=60000):
+    # three stalks; "old" is what the blade will take
+    r, slant = 0.23, 2.3
+    a, y = rng.uniform(0, TAU, n), rng.uniform(1, top + 0.53, n)
     s, c = np.sin(a), np.cos(a)
-    keep = y < top - slant * r * c
+    keep = (y > top - slant * r * c) == old
     s, c, y = s[keep], c[keep], y[keep]
     node = np.abs((y - top) % 0.62 - 0.31) < 0.035
     R = r * np.where(node, 1.10, 1.0)
     P = np.c_[x + R * s, y, z + R * c]
     N = np.c_[s, 0 * s, c]
     C = paint(GREEN, len(y)) * np.where(node, 1.6, 1.0)[:, None]
-    return P, N, C, when("bamboo", (y - 1) / 4)
+    return P, N, C, when("bamboo", (y - 1) / 4.1)
 
 
-def slice_face(x, z, top, n=5000, r=0.23, slant=2.3):
-    # the pale smile left behind by the blade
+def cap(x, z, top, n=4000, r=0.23, slant=2.3):
+    # still uncut: a flat top, waiting for midnight
     a, q = rng.uniform(0, TAU, n), np.sqrt(rng.uniform(0, 1, n))
-    s, c = r * q * np.sin(a), r * q * np.cos(a)
-    P = np.c_[x + s, top - slant * c, z + c]
-    N = np.tile([0, 0.40, 0.92], (n, 1))
-    C = paint(CREAM, n) * np.where(q < 0.7, 0.42, 0.85)[:, None]
-    return P, N, C, np.full(n, CAST["bamboo"][1] - 0.4)
+    y = np.full(n, top + slant * r)
+    P = np.c_[x + r * q * np.sin(a), y, z + r * q * np.cos(a)]
+    N = np.tile([0, 0.9, 0.4], (n, 1))
+    C = paint(GREEN, n) * 1.3
+    return P, N, C, when("bamboo", (y - 1) / 4.1)
 
 
 def pine(tufts=95, needles=40, dots=9):
@@ -87,7 +88,7 @@ def pine(tufts=95, needles=40, dots=9):
     return P, N, C, when("pine", T.ravel())
 
 
-def rope(y, turns, n=9000, r=0.10):
+def rope(y, turns, n=16000, r=0.10):
     # three bands of twisted straw rope
     a, b = rng.uniform(0, TAU, n), rng.uniform(0, TAU, n)
     k = rng.integers(0, turns, n)
@@ -101,7 +102,7 @@ def rope(y, turns, n=9000, r=0.10):
     return P, N, C, when("rope", a / TAU)
 
 
-def plum(a, y, r, color, i, n=2600, size=0.25):
+def plum(a, y, r, color, i, n=4200, size=0.25):
     # five petals and a golden heart
     t, q = rng.uniform(0, TAU, n), np.sqrt(rng.uniform(0, 1, n))
     q = q * (0.62 + 0.38 * np.abs(np.cos(2.5 * t)))
@@ -127,6 +128,16 @@ def ribbon(n=5200, turns=4.0):
     return P, 0 * P, C, when("ribbon", u)
 
 
+def slash(x, z, top, n=9000, r=0.23, slant=2.3):
+    # one stroke, and the old year falls away
+    a, q = rng.uniform(0, TAU, n), np.sqrt(rng.uniform(0, 1, n))
+    s, c = r * q * np.sin(a), r * q * np.cos(a)
+    P = np.c_[x + s, top - slant * c, z + c]
+    N = np.tile([0, 0.40, 0.92], (n, 1))
+    C = paint(CREAM, n) * np.where(q < 0.7, 0.42, 0.85)[:, None]
+    return P, N, C, np.full(n, CAST["slash"][0])
+
+
 def sunrise(t):
     # 0 is midnight, 1 is the first morning
     a, b = CAST["sunrise"]
@@ -144,7 +155,7 @@ def build():
               (0.33, 0.2, 3.1)]
     solid = [komo()]
     solid += [bamboo(*s) for s in stalks]
-    solid += [slice_face(*s) for s in stalks]
+    solid += [slash(*s) for s in stalks]
     solid += [rope(y, 1) for y in (0.32, 0.72, 1.12)]
     bloom = []
     for i in range(17):
@@ -153,11 +164,19 @@ def build():
         r = 1.2 + i % 5 * 0.04
         bloom.append(plum(a, y, r, color, i / 17))
     join = lambda parts: [np.concatenate(p) for p in zip(*parts)]
-    return join(solid), pine(), join(bloom), ribbon()
+    old = [bamboo(*s, old=True) for s in stalks]
+    old += [cap(*s) for s in stalks]
+    return [join(solid), pine(), join(bloom), ribbon(),
+            join(old)]
+
+
+def turn(t):
+    # slow to a stop for midnight, then one proud turn
+    if t < 12.3:
+        return TAU / 10 * (0.5 - np.hypot(12.3 - t, 0.5))
+    return TAU * ease((t - 12.9) / 5.7) + 0.12 * max(t - 18.6, 0)
 
 
 def spin(P, t):
-    # one full turn every ten seconds
-    a = TAU * (t - 17.8) / 10
-    c, s = np.cos(a), np.sin(a)
+    c, s = np.cos(turn(t)), np.sin(turn(t))
     return P @ np.array([[c, 0, -s], [0, 1, 0], [s, 0, c]])

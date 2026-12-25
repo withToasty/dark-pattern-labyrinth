@@ -181,6 +181,14 @@ gliss(21, 22.2, SCALE_E, .28); put(suzu(1.0), at(21), .24, .5, .4)
 for m in (52, 59, 64, 68, 71, 76, 83, 88): put(koto(m, 2.4, bright=.9), at(22.5) + (m - 52) * .002, .28, (m - 70) / 30, .35)
 put(taiko(60, 1.2), at(22.5), .6, 0, .3); put(suzu(1.0), at(22.5), .24, -.2, .4); put(kane(), at(22.5), .12, .3, .4)
 
+# --- the blade: a short airy swish, then a soft ring
+t = np.arange(int(.22 * SR)) / SR
+air = np.convolve(rng.normal(0, 1, len(t)), np.ones(5) / 5, "same")
+put(air * np.sin(np.pi * t / .22) ** 2, at(0) - .05, .22, .2, .3)
+t = np.arange(int(1.2 * SR)) / SR
+ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t / d) for f, d in [(2637, .35), (3951, .22), (5274, .14)])
+put(ring * np.minimum(1, t / .006), at(0), .05, .2, .5)
+
 # --- hall reverb and mix
 L = int(2.4 * SR); tt = np.arange(L) / SR
 ir = rng.normal(0, 1, (L, 2)) * np.exp(-tt / .28)[:, None]

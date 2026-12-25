@@ -32,17 +32,49 @@ for i, ch in enumerate(RAMP):
     ImageDraw.Draw(im).text((CW / 2, CH / 2), ch, 255, font(12, "Bold"), anchor="mm")
     atlas[i] = np.asarray(im) / 255
 
-SOLID, PINE, PLUM, RIB = K.build()
-MIDNIGHT = K.CAST["sunrise"][0]
+SOLID, PINE, PLUM, RIB, OLD = K.build()
+MIDNIGHT = K.CAST["slash"][0]
 END = 19.6            # the kadomatsu turns to dust, the message appears
 SOLID_LIFE = END + rng.uniform(0, 1, len(SOLID[0]))
+# the pieces above the blade: shown until midnight, then flung away
+FLING = np.where((OLD[0][:, :1] > .1), 1.5, np.where(OLD[0][:, :1] < -.1, -1.5, .35)) * [1, 0, 0] + [0, 1.0, .9]
+FLING = np.concatenate([np.zeros_like(SOLID[0]), FLING])
+SOLID_LIFE = np.concatenate([SOLID_LIFE, np.full(len(OLD[0]), MIDNIGHT + 1.15)])
+SOLID = [np.concatenate(p) for p in zip(SOLID, OLD)]
 PINE_FROM = PINE[0] * 1.0 + rng.normal(0, 1.5, PINE[0].shape) + [0, 1.5, 0]
 PLUM_FLY = rng.normal(0, 1.8, PLUM[0].shape) + [0, 1.5, 0]
 STARS = np.c_[rng.uniform(0, W, 170), rng.uniform(0, SH - 130, 170),
               rng.uniform(.25, 1, 170), rng.uniform(0, 6.28, 170)]
 DUST = np.c_[rng.uniform(0, W, 420), rng.uniform(0, SH, 420),
              rng.uniform(18, 70, 420), rng.uniform(0, 6.28, 420)]
-SUN, SUN_R = (W / 2, 610), 300
+SUN, SUN_R = (W / 2, 600), 325
+
+# camera: seconds, zoom, world height in focus, where that sits on screen
+SHOTS = np.array([(0, 2.0, .7, 800), (1.6, 2.0, 1.0, 760), (3.0, 1.75, 2.3, 700), (4.3, 1.55, 3.3, 600),
+                  (5.4, 1.35, 2.1, 690), (6.8, 1.45, 1.7, 700), (8.4, 1.75, 1.1, 720), (9.4, 1.75, 1.6, 700),
+                  (10.6, 1.45, 1.9, 690), (11.6, 1.05, 2.5, 660), (12.5, 1.05, 2.5, 660), (14.2, 1.0, 2.3, 715),
+                  (16.4, .90, 2.3, 750), (19.6, .97, 2.3, 735), (26, 1.0, 2.3, 715)])
+
+
+def camera(t):
+    g = np.linspace(-.55, .55, 23); w = np.cos(g / .55 * np.pi / 2) ** 2
+    z, fy, sy = (float((np.interp(t + g, SHOTS[:, 0], SHOTS[:, c]) * w).sum() / w.sum()) for c in (1, 2, 3))
+    since, sx = t - MIDNIGHT, 0
+    if since > 0:                                  # the blow: a punch in and a short shake
+        z += .10 * np.exp(-since * 4)
+        sx = 13 * np.exp(-since * 7) * np.sin(since * 55); sy += 10 * np.exp(-since * 7) * np.sin(since * 47)
+    return z, fy, sy, sx
+
+
+CAM = camera(0)
+
+
+def moonlit(P, col, t):
+    """Moonlit indigo until midnight; colour then spreads out from the cut."""
+    d = np.linalg.norm(P - [0, 3.9, 0], axis=1)
+    k = .74 * (1 - K.ease(((t - MIDNIGHT) * 2.6 - d) / .9))[:, None]
+    lum = (col @ [.35, .5, .15])[:, None]
+    return col * (1 - k) + lum * np.array([.62, .82, 1.38]) * k
 
 
 def kanji_points():
@@ -160,12 +192,13 @@ KAN_T = 14.8 + rng.uniform(0, 1.1, len(KAN))
 
 
 def project(P):
-    y, z = P[:, 1] - 2.2, P[:, 2]
+    zoom, fy, sy, sx = CAM
+    y, z = P[:, 1] - fy, P[:, 2]
     c, s = np.cos(.16), np.sin(.16)
     y, z = y * c - z * s, y * s + z * c
-    d = 9 - z
+    d = np.maximum(9 / zoom - z, .5)
     f = 1520 / d
-    return W / 2 + P[:, 0] * f, 715 - y * f, d
+    return W / 2 + sx + P[:, 0] * f, sy - y * f, d
 
 
 def splat(img, x, y, col, size, glow=False):
@@ -178,6 +211,8 @@ def splat(img, x, y, col, size, glow=False):
 
 
 def scene(t):
+    global CAM
+    CAM = camera(t); zoom = CAM[0]
     s = K.sunrise(t)
     # sky
     v = np.linspace(0, 1, SH)[:, None]
@@ -237,8 +272,11 @@ def scene(t):
     # solids
     P, N, C, T = SOLID
     live = (t > T) & (t < SOLID_LIFE)
-    Pt, Nt = K.spin(P[live], t), K.spin(N[live], t)
-    col = K.shade(Nt, C[live])
+    Pw, s0 = P[live], max(t - MIDNIGHT, 0)
+    if 0 < s0 < 1.2:
+        Pw = Pw + FLING[live] * s0 - (FLING[live][:, 1:2] > 0) * np.array([0, 4.6, 0]) * s0 ** 2
+    Pt, Nt = K.spin(Pw, t), K.spin(N[live], t)
+    col = moonlit(P[live], K.shade(Nt, C[live]), t)
     col = col * (1 + s * np.array([.35, .08, -.02]))
     glow = np.exp(-(t - T[live]) * 5)[:, None]
     if t > END - .2:
@@ -273,16 +311,17 @@ def scene(t):
     out = K.ease((t - END) / 1.4)
     p = p + (PINE_FROM[live] - P[live]) * out * 1.3
     n = K.spin(N[live], t)
-    col = K.shade(n, C[live] * 1.25, .06) * (1 + s * np.array([.5, .1, 0]))
+    col = moonlit(P[live], K.shade(n, C[live] * 1.25, .06), t) * (1 + s * np.array([.5, .1, 0]))
     col = (col + (1 - e) * np.array([.35, .3, .1])) * (1 - out)
     if out < 1:
-        dots(K.spin(p, t), col, 3)
+        dots(K.spin(p, t), col, round(3 * max(zoom, 1)))
     P, N, C, T = PLUM
     live = t > T
     if live.any() and out < 1:
         n = K.spin(N[live], t)
-        col = C[live] * (.45 + .5 * np.clip(n @ K.LIGHT, 0, 1))[:, None] + np.exp(-(t - T[live]) * 4)[:, None] * .6
-        dots(K.spin(P[live] + PLUM_FLY[live] * out, t), col * (1 - out), 3)
+        col = C[live] * (.45 + .5 * np.clip(n @ K.LIGHT, 0, 1))[:, None]
+        col = moonlit(P[live], col, t) + np.exp(-(t - T[live]) * 4)[:, None] * .3
+        dots(K.spin(P[live] + PLUM_FLY[live] * out, t), col * (1 - out), round(3 * max(zoom, 1)))
     P, _, C, T = RIB
     live = t > T
     if live.any() and out < 1:
@@ -290,12 +329,12 @@ def scene(t):
         x = np.sin(np.arange(live.sum()) * .02 - t * 6) ** 8
         col = C[live] * (.55 + .28 * p[:, 2:3] + .7 * x[:, None])
         col += np.exp(-(t - T[live]) * 3)[:, None]
-        dots(p + [0, out * 2, 0], np.clip(col, .08, 1.4) * (1 - out), 4)
+        dots(p + [0, out * 2, 0], np.clip(col, .08, 1.4) * (1 - out), round(4 * max(zoom, 1)))
     # new year's eve: 20|26 becomes 20|27 on the stroke of midnight
     since = t - MIDNIGHT
-    if t < 15.9:
-        beat = np.exp(-((-since) % 1 < 1) * ((since % 1) * 5)) if since < 0 else np.exp(-since * 1.5)
-        lit = K.ease(t / 1.2) * (.42 + (.35 if since > -5 else .12) * beat + (.35 if since > 0 else 0))
+    if 9.9 < t < 15.9:
+        beat = np.exp(-(since % 1) * 5) if since < 0 else np.exp(-since * 1.5)
+        lit = K.ease((t - 9.9) / 1.2) * (.42 + (.35 if since > -5 else .12) * beat + (.35 if since > 0 else 0))
         gold = np.array([1.15, .82, .36])
         hand = t > KAN_T.min()
         keep = lambda p: p[np.random.default_rng(9).uniform(0, 1, len(p)) > (K.ease((t - 14.8) / 1.1) if hand else 0)]
@@ -312,6 +351,13 @@ def scene(t):
             p = keep(Y7); v = np.random.default_rng(6).normal(0, 1, p.shape)
             p = p + v * 150 * (1 - e)
             splat(img, p[:, 0], p[:, 1], np.tile(gold * (lit + .5 * np.exp(-since * 2)) , (len(p), 1)), 3)
+    if -.07 < since < .3:   # the blade
+        u = np.clip((since + .07) / .09, 0, 1); f = np.clip(1 - since / .3, 0, 1)
+        cut = Image.new("L", (W, SH)); (x0, y0), (x1, y1) = (930, 130), (150, 660)
+        xe, ye = x0 + (x1 - x0) * u, y0 + (y1 - y0) * u
+        ImageDraw.Draw(cut).polygon([(x0, y0), ((x0 + xe) / 2 - 6 * f, (y0 + ye) / 2 - 8 * f), (xe, ye),
+                                     ((x0 + xe) / 2 + 6 * f, (y0 + ye) / 2 + 8 * f)], 255)
+        img += np.asarray(cut, np.float32)[..., None] / 255 * np.array([1.5, 1.4, 1.2], np.float32) * f
     if 0 < since < 2.6:   # midnight burst from the bamboo
         r = 520 * SPARK[:, 2] * (1 - np.exp(-since * 2.2))
         x, y = W / 2 + SPARK[:, 0] * r, 330 + SPARK[:, 1] * r + 90 * since ** 2
@@ -336,7 +382,7 @@ def scene(t):
     # closing card
     if t > END:
         dim = K.ease((t - END - .3) / 1.0) * K.ease((25.8 - t) / .9)
-        img *= 1 - .62 * dim
+        img *= 1 - .55 * dim
     sheep(img, t)
     if t > END:
         live = t > CARD_T
@@ -387,26 +433,44 @@ def cursor(t):
     """The highlighted line walks through the function being cast."""
     at = lambda n: next(i for i, l in enumerate(SRC) if l.startswith(f"def {n}("))
     keys = [(0, at("komo"))]
-    names = ["komo", "bamboo", "pine", "rope", "plum", "ribbon", "sunrise"]
-    after = ["bamboo", "pine", "rope", "plum", "ribbon", "sunrise", "shade"]
+    names = ["komo", "bamboo", "pine", "rope", "plum", "ribbon", "slash", "sunrise"]
+    after = ["bamboo", "pine", "rope", "plum", "ribbon", "slash", "sunrise", "shade"]
     for i, (n, m) in enumerate(zip(names, after)):
         a = K.CAST[n][0]
         b = K.CAST[names[i + 1]][0] if i + 1 < len(names) else K.CAST[n][1]
-        keys += [(a + .4, at(n)), (b - .1, at(m) - 3)]
+        keys += [(a + min(.4, (b - a) / 3), at(n)), (b - .1, at(m) - 3)]
     keys += [(16.4, at("build")), (END + .6, at("spin") - 3), (DUR, at("spin"))]
     return float(np.interp(t, *zip(*keys)))
 
 
+HOOK, BACK = .55, .95
+
+
 def frame(i):
+    """Open on the finished kadomatsu, then rewind to New Year's Eve."""
     t = i / FPS
+    if t < HOOK: return compose(i, 17.75 + t)
+    if t >= BACK: return compose(i, t)
+    u = (t - HOOK) / (BACK - HOOK)
+    a = np.asarray(compose(i, float(18.3 + (BACK - 18.3) * K.ease(u)))).copy()
+    r, y = np.random.default_rng(i), 0             # tape-rewind tearing
+    while y < SH:
+        h = int(r.integers(14, 110)); s = int(r.normal(0, 46 * np.sin(np.pi * u)))
+        a[y:y + h] = np.roll(a[y:y + h], s, 1); a[y:y + h, :, 0] = np.roll(a[y:y + h, :, 0], 7, 1); y += h
+    return Image.fromarray(a)
+
+
+def compose(i, t):
     img, chars = scene(t)
     dither = np.random.default_rng(i).uniform(-.5, .5, img.shape[:2] + (1,))
     top = Image.fromarray(np.clip(img * 255 + dither, 0, 255).astype(np.uint8))
-    im = Image.new("RGB", (W, H), "#0c0f16"); im.paste(top)
+    px = np.asarray(top).copy()                    # quiet strip so the status line stays readable
+    px[1140:SH] = (px[1140:SH] * np.linspace(1, .35, SH - 1140)[:, None, None] ** .8).astype(np.uint8)
+    im = Image.new("RGB", (W, H), "#0c0f16"); im.paste(Image.fromarray(px))
     d = ImageDraw.Draw(im)
     spell = "hitsuji" if t > 17 else [n for n, (a, _) in K.CAST.items() if t >= a][-1]
     clock = datetime(2027, 1, 1) + timedelta(seconds=t - MIDNIGHT)
-    d.text((34, 1186), f"{clock:%Y-%m-%d %H:%M:%S}   spell {spell:<9} {f'chars {chars:,}' if chars else ""}", "#c4b8b4", font(23))
+    d.text((34, 1186), f"{clock:%Y-%m-%d %H:%M:%S}   spell {spell:<9} {f'chars {chars:,}' if chars else ""}", "#e2d8d2", font(23), stroke_width=3, stroke_fill="#0c0c14")
     d.rectangle((0, SH, W, SH + 64), "#0a0c12")
     d.line((0, SH, W, SH), "#252a35"); d.line((0, SH + 64, W, SH + 64), "#252a35")
     d.text((34, SH + 32), "kadomatsu.py", "#a9adb8", font(25), anchor="lm")
